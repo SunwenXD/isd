@@ -348,16 +348,65 @@ class _SeatingMapPageState extends State<SeatingMapPage> {
 
     final scaleX = transform.entry(0, 0).abs();
     final scaleY = transform.entry(1, 1).abs();
-    final contentWidth = (_rotationQuarterTurns.isOdd ? mapHeight : mapWidth) * scaleX;
-    final contentHeight = (_rotationQuarterTurns.isOdd ? mapWidth : mapHeight) * scaleY;
-    final minX = math.min(0.0, viewport.width - contentWidth);
-    final minY = math.min(0.0, viewport.height - contentHeight);
-    final maxX = math.max(0.0, viewport.width - contentWidth);
-    final maxY = math.max(0.0, viewport.height - contentHeight);
+
+    final contentWidth =
+        (_rotationQuarterTurns.isOdd ? mapHeight : mapWidth) * scaleX;
+
+    final contentHeight =
+        (_rotationQuarterTurns.isOdd ? mapWidth : mapHeight) * scaleY;
+
+    // 地圖寬度大於 viewport：限制平移，避免露出空白。
+    // 地圖寬度小於 viewport：水平置中。
+    final translationX = contentWidth <= viewport.width
+        ? (viewport.width - contentWidth) / 2
+        : _clamp(
+      transform.entry(0, 3),
+      viewport.width - contentWidth,
+      0.0,
+    );
+
+    // 地圖高度大於 viewport：限制平移，避免露出空白。
+    // 地圖高度小於 viewport：垂直置中。
+    final translationY = contentHeight <= viewport.height
+        ? (viewport.height - contentHeight) / 2
+        : _clamp(
+      transform.entry(1, 3),
+      viewport.height - contentHeight,
+      0.0,
+    );
 
     return Matrix4.copy(transform)
-      ..setEntry(0, 3, _clamp(transform.entry(0, 3), minX, maxX))
-      ..setEntry(1, 3, _clamp(transform.entry(1, 3), minY, maxY));
+      ..setEntry(0, 3, translationX)
+      ..setEntry(1, 3, translationY);
+  }
+
+  void _onViewportSizeChanged(Size newSize) {
+    final oldSize = _mapViewportSize;
+
+    if (oldSize == newSize) return;
+
+    _mapViewportSize = newSize;
+
+    if (oldSize == null || oldSize.isEmpty) return;
+
+    final currentTransform = _transformationController.value;
+
+    final adjustedTransform = Matrix4.copy(currentTransform)
+      ..setEntry(
+        0,
+        3,
+        currentTransform.entry(0, 3) +
+            (newSize.width - oldSize.width) / 2,
+      )
+      ..setEntry(
+        1,
+        3,
+        currentTransform.entry(1, 3) +
+            (newSize.height - oldSize.height) / 2,
+      );
+
+    _transformationController.value =
+        _clampMapTransform(adjustedTransform);
   }
 
   Future<void> _finishPointerGesture() async {
@@ -1019,7 +1068,7 @@ class _SeatingMapPageState extends State<SeatingMapPage> {
                               constraints.maxWidth,
                               constraints.maxHeight,
                             );
-                            _mapViewportSize = viewportSize;
+                            _onViewportSizeChanged(viewportSize);
                             return SeatingMapCanvas(
                               mapWidth: mapWidth,
                               mapHeight: mapHeight,
